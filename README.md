@@ -44,6 +44,24 @@ Fetch and print the next live English post:
 python scripts/next_english_post.py
 ```
 
+Prepare the `cardiffnlp/tweet_eval` dataset splits (`data/processed/`):
+
+```bash
+python scripts/prepare_dataset.py
+```
+
+Train, tune on `validation`, and evaluate the 3-class sentiment model on `test`:
+
+```bash
+python scripts/train_model.py
+```
+
+Classify live incoming English Bluesky posts in real time:
+
+```bash
+python scripts/stream_sentiment.py --limit 10 --lang en
+```
+
 Run the unit tests:
 
 ```bash

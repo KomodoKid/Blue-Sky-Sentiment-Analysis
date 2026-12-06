@@ -7,6 +7,14 @@ from bluesky_sentiment.models import (
     post_from_jetstream_commit,
     post_from_post_view,
 )
+from bluesky_sentiment.preprocessing import normalize_post_text
+from bluesky_sentiment.sentiment_model import (
+    LABEL_TO_SENTIMENT,
+    SENTIMENT_TO_LABEL,
+    EvaluationMetrics,
+    SentimentClassifier,
+    SentimentPrediction,
+)
 from bluesky_sentiment.stream import BlueskyStreamClient, find_next_english_post
 
 __all__ = [
@@ -14,9 +22,15 @@ __all__ = [
     "BlueskyPost",
     "BlueskySettings",
     "BlueskyStreamClient",
+    "EvaluationMetrics",
+    "LABEL_TO_SENTIMENT",
     "PostPage",
+    "SENTIMENT_TO_LABEL",
+    "SentimentClassifier",
+    "SentimentPrediction",
     "find_next_english_post",
     "load_settings",
+    "normalize_post_text",
     "post_from_jetstream_commit",
     "post_from_post_view",
 ]

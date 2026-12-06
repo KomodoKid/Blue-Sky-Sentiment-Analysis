@@ -1,0 +1,86 @@
+"""Unit tests for text normalization, sentiment classifier, and training utilities."""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+from bluesky_sentiment import SentimentClassifier, normalize_post_text
+
+_TRAIN_SCRIPT_PATH = Path(__file__).resolve().parent.parent / "scripts" / "train_model.py"
+_SPEC = importlib.util.spec_from_file_location("train_model", _TRAIN_SCRIPT_PATH)
+assert _SPEC is not None and _SPEC.loader is not None
+train_model = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(train_model)
+
+
+def _synthetic_corpus() -> tuple[list[str], list[int]]:
+    texts = [
+        "I love this amazing day!",
+        "Fantastic news, so happy and excited!",
+        "Best movie ever, wonderful acting!",
+        "The meeting is at 3pm in room 204.",
+        "Just finished reading the article on economics.",
+        "Walking to the grocery store now.",
+        "This service is terrible and awful!",
+        "Worst experience ever, completely broken and frustrating.",
+        "I hate waiting in this miserable rain.",
+    ] * 4
+    labels = [2, 2, 2, 1, 1, 1, 0, 0, 0] * 4
+    return texts, labels
+
+
+def test_normalize_post_text_replaces_urls_mentions_and_whitespace() -> None:
+    raw = "Hey   @alice.bsky.social check https://bsky.app/profile/test\nnow!"
+    assert normalize_post_text(raw) == "Hey @user check <url> now!"
+
+
+@pytest.mark.parametrize("model_type", ["logreg", "linear_svc"])
+def test_sentiment_classifier_fit_predict_evaluate_and_save_load(
+    model_type: str,
+    tmp_path: Path,
+) -> None:
+    texts, labels = _synthetic_corpus()
+    clf = SentimentClassifier.fit_new(
+        texts,
+        labels,
+        model_type=model_type,  # type: ignore[arg-type]
+        word_min_df=1,
+        char_min_df=1,
+    )
+
+    pos = clf.predict_one("So happy, this is amazing!")
+    neg = clf.predict_one("Terrible, awful, and completely broken!")
+    assert pos.sentiment == "positive"
+    assert neg.sentiment == "negative"
+    assert set(pos.scores.keys()) == {"negative", "neutral", "positive"}
+    assert pytest.approx(sum(pos.scores.values()), abs=1e-2) == 1.0
+
+    metrics = clf.evaluate(texts, labels)
+    assert metrics.accuracy > 0.9
+    assert metrics.macro_f1 > 0.9
+
+    saved = clf.save(tmp_path / f"{model_type}.joblib")
+    reloaded = SentimentClassifier.load(saved)
+    assert reloaded.predict_one("So happy, this is amazing!").sentiment == "positive"
+
+
+def test_select_best_model_returns_valid_winner() -> None:
+    texts, labels = _synthetic_corpus()
+    candidates = (
+        train_model.CandidateConfig("logreg", 1.0, "balanced"),
+        train_model.CandidateConfig("linear_svc", 0.5, "balanced"),
+    )
+    # Use word_min_df/char_min_df defaults on a slightly larger copy
+    model, cfg, leaderboard = train_model.select_best_model(
+        texts * 2,
+        labels * 2,
+        texts[:9],
+        labels[:9],
+        candidates=candidates,
+    )
+    assert len(leaderboard) == 2
+    assert cfg.model_type in {"logreg", "linear_svc"}
+    assert model.predict_one("I love this wonderful day").sentiment == "positive"

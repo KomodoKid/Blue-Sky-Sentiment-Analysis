@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import argparse
-import re
 from pathlib import Path
 
 import pandas as pd
 from datasets import load_dataset
+
+from bluesky_sentiment.preprocessing import normalize_post_text
 
 DATASET_NAME = "cardiffnlp/tweet_eval"
 DATASET_CONFIG = "sentiment"
@@ -20,7 +21,6 @@ LABEL_TO_SENTIMENT: dict[int, str] = {
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUTPUT_DIR = REPO_ROOT / "data" / "processed"
-_WHITESPACE_RE = re.compile(r"\s+")
 
 
 def load_tweet_eval_sentiment() -> dict[str, pd.DataFrame]:
@@ -30,10 +30,8 @@ def load_tweet_eval_sentiment() -> dict[str, pd.DataFrame]:
 
 
 def clean_text(text: str) -> str:
-    """Apply starter text normalization (customize this for your pipeline)."""
-    text = re.sub(r"https?://\S+", "<url>", text)
-    text = re.sub(r"@[\w.-]+", "@user", text)
-    return _WHITESPACE_RE.sub(" ", text).strip()
+    """Apply starter text normalization (shared with model inference)."""
+    return normalize_post_text(text)
 
 
 def manipulate_split(df: pd.DataFrame) -> pd.DataFrame:
