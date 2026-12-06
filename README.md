@@ -10,11 +10,12 @@ This stage sets up:
 
 ## Setup
 
-1. Activate the virtual environment and install dependencies:
+1. Activate the virtual environment and install the package and dependencies:
 
 ```bash
 source .venv/bin/activate
 pip install -r requirements.txt
+pip install --no-deps -e .
 ```
 
 2. (Optional) Configure credentials in `.env` if you want authenticated API endpoints (public API reads and Jetstream WebSockets work without credentials):
@@ -28,17 +29,23 @@ cp .env.example .env
 Test the Bluesky API client:
 
 ```bash
-PYTHONPATH=src .venv/bin/python scripts/test_api.py --actor bsky.app --query "ai" --limit 3
+python scripts/test_api.py --actor bsky.app --query "ai" --limit 3
 ```
 
 Stream live posts from the Jetstream WebSocket:
 
 ```bash
-PYTHONPATH=src .venv/bin/python scripts/run_stream.py --limit 10 --lang en
+python scripts/run_stream.py --limit 10 --lang en
+```
+
+Fetch and print the next live English post:
+
+```bash
+python scripts/next_english_post.py
 ```
 
 Run the unit tests:
 
 ```bash
-.venv/bin/pytest
+pytest
 ```
