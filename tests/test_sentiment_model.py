@@ -83,4 +83,61 @@ def test_select_best_model_returns_valid_winner() -> None:
     )
     assert len(leaderboard) == 2
     assert cfg.model_type in {"logreg", "linear_svc"}
+    assert "val_macro_precision" in leaderboard[0]
+    assert "val_per_class" in leaderboard[0]
+    assert model.metadata["optimized_for"] == "macro_f1"
     assert model.predict_one("I love this wonderful day").sentiment == "positive"
+
+
+def test_load_or_train_uses_existing_and_bootstraps_when_missing(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import datasets
+
+    texts, labels = _synthetic_corpus()
+    model_path = tmp_path / "sentiment_model.joblib"
+
+    def fake_load_dataset(name: str, config: str):
+        assert (name, config) == ("cardiffnlp/tweet_eval", "sentiment")
+        return {
+            "train": [{"text": text, "label": label} for text, label in zip(texts, labels)]
+        }
+
+    monkeypatch.setattr(datasets, "load_dataset", fake_load_dataset)
+    bootstrapped = SentimentClassifier.load_or_train(
+        model_path,
+        word_min_df=1,
+        char_min_df=1,
+    )
+    assert model_path.exists()
+    assert bootstrapped.predict_one("I love this wonderful day!").sentiment == "positive"
+
+    # Existing file is loaded directly without calling load_dataset again
+    monkeypatch.setattr(
+        datasets,
+        "load_dataset",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("should not download")),
+    )
+    loaded = SentimentClassifier.load_or_train(model_path)
+    assert loaded.predict_one("Terrible and broken!").sentiment == "negative"
+
+
+def test_cli_text_mode_classifies_without_network(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    from bluesky_sentiment.__main__ import main as cli_main
+
+    texts, labels = _synthetic_corpus()
+    model_path = tmp_path / "model.joblib"
+    SentimentClassifier.fit_new(
+        texts,
+        labels,
+        word_min_df=1,
+        char_min_df=1,
+    ).save(model_path)
+
+    cli_main(["--model-path", str(model_path), "--text", "Amazing and wonderful!"])
+    out = capsys.readouterr().out
+    assert "Sentiment: positive" in out

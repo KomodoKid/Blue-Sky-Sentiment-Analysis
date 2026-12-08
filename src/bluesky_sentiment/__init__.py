@@ -14,6 +14,7 @@ from bluesky_sentiment.sentiment_model import (
     EvaluationMetrics,
     SentimentClassifier,
     SentimentPrediction,
+    compute_evaluation_metrics,
 )
 from bluesky_sentiment.stream import BlueskyStreamClient, find_next_english_post
 
@@ -28,6 +29,7 @@ __all__ = [
     "SENTIMENT_TO_LABEL",
     "SentimentClassifier",
     "SentimentPrediction",
+    "compute_evaluation_metrics",
     "find_next_english_post",
     "load_settings",
     "normalize_post_text",

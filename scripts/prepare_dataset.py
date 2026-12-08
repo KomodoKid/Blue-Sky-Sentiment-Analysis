@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 import pandas as pd
 from datasets import load_dataset
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+_SRC_DIR = REPO_ROOT / "src"
+if str(_SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(_SRC_DIR))
 
 from bluesky_sentiment.preprocessing import normalize_post_text
 
@@ -19,7 +25,6 @@ LABEL_TO_SENTIMENT: dict[int, str] = {
     2: "positive",
 }
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUTPUT_DIR = REPO_ROOT / "data" / "processed"
 
 

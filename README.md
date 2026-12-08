@@ -8,17 +8,33 @@ This stage sets up:
 - **Live Post Streaming (`BlueskyStreamClient`)**: Connects to Bluesky's Jetstream v2 WebSocket (`wss://jetstream.us-east.bsky.network/xrpc`) filtered to `app.bsky.feed.post` commit events, normalizes incoming posts into `BlueskyPost`, tracks sequence cursors, and supports language filtering.
 - **Bluesky API Access (`BlueskyAPIClient`)**: Async ATProto client supporting unauthenticated public reads (`https://public.api.bsky.app`) as well as optional authenticated sessions (`https://bsky.social` with `BSKY_HANDLE` + `BSKY_APP_PASSWORD`) for profile lookups, author feeds, post search, post hydration, and home timelines.
 
-## Setup
+## Quickstart (Fresh Clone)
 
-1. Activate the virtual environment and install the package and dependencies:
+Anyone cloning this repository can run the sentiment analyzer right away using the bundled pretrained model (`models/sentiment_model.joblib`):
 
 ```bash
+python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+
+# Classify live incoming English Bluesky posts immediately (no .env required)
+python scripts/stream_sentiment.py --limit 10
+
+# Or classify a single post offline
+python scripts/stream_sentiment.py --text "Loving how fast Bluesky feels today!"
+```
+
+*(If `models/sentiment_model.joblib` is absent, `stream_sentiment.py` automatically downloads `cardiffnlp/tweet_eval` and trains a fresh model on first run.)*
+
+## Optional Setup (Authenticated API & Package Install)
+
+1. Optionally install the package in editable mode so `python -m bluesky_sentiment` also works from anywhere:
+
+```bash
 pip install --no-deps -e .
 ```
 
-2. (Optional) Configure credentials in `.env` if you want authenticated API endpoints (public API reads and Jetstream WebSockets work without credentials):
+2. (Optional) Configure credentials in `.env` if you want authenticated API endpoints (`search_posts`, `get_timeline`); public API reads, live Jetstream WebSockets, and the sentiment model work without credentials:
 
 ```bash
 cp .env.example .env

@@ -15,6 +15,8 @@ from sklearn.metrics import (
     classification_report,
     confusion_matrix,
     f1_score,
+    precision_score,
+    recall_score,
 )
 from sklearn.pipeline import FeatureUnion, Pipeline
 from sklearn.svm import LinearSVC
@@ -53,12 +55,55 @@ class EvaluationMetrics:
     """Evaluation summary across all three sentiment classes."""
 
     accuracy: float
+    macro_precision: float
+    macro_recall: float
     macro_f1: float
     per_class: dict[str, dict[str, float]]
     confusion_matrix: list[list[int]]
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def compute_evaluation_metrics(
+    y_true: Sequence[int],
+    y_pred: Sequence[int],
+) -> EvaluationMetrics:
+    """Compute accuracy, macro precision/recall/F1, per-class metrics, and confusion matrix."""
+    y_true_list = [int(label) for label in y_true]
+    y_pred_list = [int(label) for label in y_pred]
+
+    report = classification_report(
+        y_true_list,
+        y_pred_list,
+        labels=list(ORDERED_LABELS),
+        target_names=list(ORDERED_NAMES),
+        output_dict=True,
+        zero_division=0,
+    )
+    per_class = {
+        name: {
+            "precision": float(report[name]["precision"]),
+            "recall": float(report[name]["recall"]),
+            "f1": float(report[name]["f1-score"]),
+            "support": int(report[name]["support"]),
+        }
+        for name in ORDERED_NAMES
+    }
+    cm = confusion_matrix(y_true_list, y_pred_list, labels=list(ORDERED_LABELS)).tolist()
+
+    return EvaluationMetrics(
+        accuracy=float(accuracy_score(y_true_list, y_pred_list)),
+        macro_precision=float(
+            precision_score(y_true_list, y_pred_list, average="macro", zero_division=0)
+        ),
+        macro_recall=float(
+            recall_score(y_true_list, y_pred_list, average="macro", zero_division=0)
+        ),
+        macro_f1=float(f1_score(y_true_list, y_pred_list, average="macro", zero_division=0)),
+        per_class=per_class,
+        confusion_matrix=cm,
+    )
 
 
 def _softmax(logits: np.ndarray) -> np.ndarray:
@@ -234,41 +279,19 @@ class SentimentClassifier:
         return self.predict([text])[0]
 
     def evaluate(self, texts: Sequence[str], y_true: Sequence[int]) -> EvaluationMetrics:
-        """Evaluate accuracy, macro-F1, per-class precision/recall/F1, and confusion matrix."""
+        """Evaluate accuracy, macro precision/recall/F1, per-class metrics, and confusion matrix."""
         y_pred = self.predict_labels(texts)
-        y_true_list = [int(label) for label in y_true]
+        return compute_evaluation_metrics(y_true, y_pred)
 
-        report = classification_report(
-            y_true_list,
-            y_pred,
-            labels=list(ORDERED_LABELS),
-            target_names=list(ORDERED_NAMES),
-            output_dict=True,
-            zero_division=0,
-        )
-        per_class = {
-            name: {
-                "precision": float(report[name]["precision"]),
-                "recall": float(report[name]["recall"]),
-                "f1": float(report[name]["f1-score"]),
-                "support": int(report[name]["support"]),
-            }
-            for name in ORDERED_NAMES
-        }
-        cm = confusion_matrix(y_true_list, y_pred, labels=list(ORDERED_LABELS)).tolist()
-
-        return EvaluationMetrics(
-            accuracy=float(accuracy_score(y_true_list, y_pred)),
-            macro_f1=float(f1_score(y_true_list, y_pred, average="macro", zero_division=0)),
-            per_class=per_class,
-            confusion_matrix=cm,
-        )
-
-    def save(self, path: str | Path) -> Path:
+    def save(self, path: str | Path, *, compress: int = 3) -> Path:
         """Serialize the fitted model and metadata to disk with joblib."""
         out_path = Path(path)
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        joblib.dump({"pipeline": self.pipeline, "metadata": self.metadata}, out_path)
+        joblib.dump(
+            {"pipeline": self.pipeline, "metadata": self.metadata},
+            out_path,
+            compress=compress,
+        )
         return out_path
 
     @classmethod
@@ -276,3 +299,50 @@ class SentimentClassifier:
         """Load a serialized SentimentClassifier from disk."""
         payload = joblib.load(Path(path))
         return cls(pipeline=payload["pipeline"], metadata=payload.get("metadata", {}))
+
+    @classmethod
+    def load_or_train(
+        cls,
+        path: str | Path,
+        *,
+        model_type: ModelType = "logreg",
+        c_value: float = 1.0,
+        class_weight: str | None = "balanced",
+        word_min_df: int = 2,
+        char_min_df: int = 5,
+    ) -> SentimentClassifier:
+        """Load a saved model, or auto-download tweet_eval and train if the file is missing."""
+        model_path = Path(path)
+        if model_path.exists():
+            return cls.load(model_path)
+
+        from datasets import load_dataset
+
+        print(
+            f"No saved model found at {model_path}. "
+            "Downloading cardiffnlp/tweet_eval (sentiment) and training model..."
+        )
+        dataset = load_dataset("cardiffnlp/tweet_eval", "sentiment")
+        seen: set[tuple[str, int]] = set()
+        texts: list[str] = []
+        labels: list[int] = []
+        for row in dataset["train"]:
+            cleaned = normalize_post_text(str(row["text"]))
+            label = int(row["label"])
+            if cleaned and (cleaned, label) not in seen:
+                seen.add((cleaned, label))
+                texts.append(cleaned)
+                labels.append(label)
+
+        classifier = cls.fit_new(
+            texts,
+            labels,
+            model_type=model_type,
+            c_value=c_value,
+            class_weight=class_weight,
+            word_min_df=word_min_df,
+            char_min_df=char_min_df,
+        )
+        classifier.save(model_path)
+        print(f"Saved newly trained model -> {model_path}")
+        return classifier
