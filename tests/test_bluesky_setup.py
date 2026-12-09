@@ -232,3 +232,28 @@ def test_jetstream_ssl_fallback_when_default_cafile_missing(
     client = _LoggingJetstreamClient()
     kwargs = client._get_connect_kwargs()
     assert isinstance(kwargs.get("ssl"), ssl.SSLContext)
+
+
+def test_stream_extract_post_filters_by_keywords_case_insensitive() -> None:
+    stream = BlueskyStreamClient(
+        settings=BlueskySettings(),
+        languages=("en",),
+        keywords=["McDonalds"],
+    )
+
+    unrelated = _make_commit_event(text="Grabbing lunch today", langs=["en"], seq=300)
+    partial = _make_commit_event(text="Check out McDonaldsFoodBlog!", langs=["en"], seq=301)
+    matched = _make_commit_event(text="Just got fries at mcdonalds!", langs=["en"], seq=302)
+    hashtag = _make_commit_event(text="Loving #McDonalds coffee", langs=["en"], seq=303)
+
+    assert stream.extract_post(unrelated) is None
+    assert stream.extract_post(partial) is None
+    assert stream.posts_scanned == 2
+
+    post1 = stream.extract_post(matched)
+    assert post1 is not None
+    assert "mcdonalds" in post1.text.lower()
+
+    post2 = stream.extract_post(hashtag)
+    assert post2 is not None
+    assert stream.posts_scanned == 4

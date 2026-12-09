@@ -141,3 +141,65 @@ def test_cli_text_mode_classifies_without_network(
     cli_main(["--model-path", str(model_path), "--text", "Amazing and wonderful!"])
     out = capsys.readouterr().out
     assert "Sentiment: positive" in out
+
+
+def test_cli_keyword_filter_classifies_only_matching_stream_posts(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    from atproto import models
+
+    from bluesky_sentiment.__main__ import main as cli_main
+    from bluesky_sentiment.stream import BlueskyStreamClient
+
+    texts, labels = _synthetic_corpus()
+    model_path = tmp_path / "model.joblib"
+    SentimentClassifier.fit_new(
+        texts,
+        labels,
+        word_min_df=1,
+        char_min_df=1,
+    ).save(model_path)
+
+    def make_commit(text: str, seq: int):
+        return models.NetworkBskyJetstreamSubscribeEvents.Commit(
+            collection="app.bsky.feed.post",
+            did=f"did:plc:user{seq}",
+            operation="create",
+            rev="3kabc123",
+            rkey=f"rkey{seq}",
+            seq=seq,
+            time="2026-12-08T16:50:00.000000Z",
+            cid=f"bafy{seq}",
+            record=models.AppBskyFeedPost.Record(
+                text=text,
+                created_at="2026-12-08T16:50:00Z",
+                langs=["en"],
+            ),
+        )
+
+    events = [
+        make_commit("Walking to the grocery store now.", 1),
+        make_commit("I love McDonalds fries, so amazing!", 2),
+        make_commit("Terrible experience at mcdonalds today.", 3),
+    ]
+
+    async def fake_start(self, on_post, on_error=None, max_posts=None):
+        delivered = 0
+        for event in events:
+            post = self.extract_post(event)
+            if post is not None:
+                await on_post(post)
+                delivered += 1
+                if max_posts is not None and delivered >= max_posts:
+                    break
+
+    monkeypatch.setattr(BlueskyStreamClient, "start", fake_start)
+    cli_main(["--model-path", str(model_path), "--keyword", "McDonalds", "--limit", "2"])
+    out = capsys.readouterr().out
+    assert "keywords=McDonalds" in out
+    assert "McDonalds fries" in out
+    assert "Terrible experience at mcdonalds" in out
+    assert "grocery store" not in out
+    assert "Stopped after 2 post(s) (scanned 3 posts)." in out

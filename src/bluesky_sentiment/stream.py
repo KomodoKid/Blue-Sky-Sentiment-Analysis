@@ -7,8 +7,9 @@ import contextlib
 import inspect
 import logging
 import os
+import re
 import ssl
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from typing import Any
 
 import certifi
@@ -31,6 +32,23 @@ def _matches_languages(post: BlueskyPost, allowed_languages: frozenset[str]) -> 
     if not allowed_languages:
         return True
     return any(lang in allowed_languages for lang in post.langs)
+
+
+def compile_keyword_patterns(keywords: Sequence[str] | None) -> tuple[re.Pattern[str], ...]:
+    """Compile case-insensitive whole-word/phrase patterns for stream filtering."""
+    if not keywords:
+        return ()
+    cleaned = [kw.strip() for kw in keywords if kw and kw.strip()]
+    return tuple(
+        re.compile(rf"(?<!\w){re.escape(kw)}(?!\w)", re.IGNORECASE)
+        for kw in cleaned
+    )
+
+
+def _matches_keywords(text: str, patterns: tuple[re.Pattern[str], ...]) -> bool:
+    if not patterns:
+        return True
+    return any(pattern.search(text) is not None for pattern in patterns)
 
 
 async def _invoke_callback(callback: Callable[[Any], Any], arg: Any) -> None:
@@ -74,12 +92,15 @@ class BlueskyStreamClient:
         *,
         cursor: int | None = None,
         languages: tuple[str, ...] | list[str] | None = None,
+        keywords: Sequence[str] | None = None,
         recv_timeout: float | None = 60.0,
         compress: bool = True,
     ) -> None:
         self._settings = settings or load_settings()
         raw_langs = languages if languages is not None else self._settings.languages
         self._allowed_languages = frozenset(lang.strip().lower() for lang in raw_langs if lang.strip())
+        self._keyword_patterns = compile_keyword_patterns(keywords)
+        self._posts_scanned = 0
 
         params: models.NetworkBskyJetstreamSubscribeEvents.ParamsDict = {
             "collections": [DEFAULT_POST_COLLECTION],
@@ -101,6 +122,11 @@ class BlueskyStreamClient:
         """Return the latest Jetstream sequence cursor observed."""
         return self._client.cursor if self._client.cursor is not None else self._last_seq
 
+    @property
+    def posts_scanned(self) -> int:
+        """Return the count of language-matching posts examined (before keyword filtering)."""
+        return self._posts_scanned
+
     def extract_post(
         self,
         event: models.NetworkBskyJetstreamSubscribeEvents.Commit
@@ -119,6 +145,10 @@ class BlueskyStreamClient:
             return None
 
         if not _matches_languages(post, self._allowed_languages):
+            return None
+
+        self._posts_scanned += 1
+        if not _matches_keywords(post.text, self._keyword_patterns):
             return None
 
         return post

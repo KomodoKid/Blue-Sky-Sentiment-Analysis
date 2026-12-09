@@ -20,6 +20,9 @@ pip install -r requirements.txt
 # Classify live incoming English Bluesky posts immediately (no .env required)
 python scripts/stream_sentiment.py --limit 10
 
+# Filter the live stream for posts containing a specific word (e.g. McDonalds)
+python scripts/stream_sentiment.py --keyword McDonalds --limit 5
+
 # Or classify a single post offline
 python scripts/stream_sentiment.py --text "Loving how fast Bluesky feels today!"
 ```

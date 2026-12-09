@@ -19,16 +19,22 @@ async def stream_and_classify(
     *,
     limit: int | None,
     languages: list[str] | None,
+    keywords: list[str] | None = None,
 ) -> None:
     """Connect to Jetstream and classify live incoming Bluesky posts."""
     settings = load_settings()
     effective_langs = languages if languages is not None else (list(settings.languages) or ["en"])
-    stream = BlueskyStreamClient(settings=settings, languages=effective_langs)
+    stream = BlueskyStreamClient(
+        settings=settings,
+        languages=effective_langs,
+        keywords=keywords,
+    )
 
     lang_label = ",".join(effective_langs) or "all"
+    keyword_label = f", keywords={','.join(keywords)}" if keywords else ""
     print(
         f"Loaded model ({classifier.metadata.get('model_type', 'logreg')}).\n"
-        f"Connecting to {settings.jetstream_base_uri} (languages={lang_label})...",
+        f"Connecting to {settings.jetstream_base_uri} (languages={lang_label}{keyword_label})...",
         flush=True,
     )
 
@@ -48,8 +54,9 @@ async def stream_and_classify(
         pass
     finally:
         await stream.stop()
+        scanned_info = f" (scanned {stream.posts_scanned} posts)" if keywords else ""
         print(
-            f"\nStopped after {total} post(s). Summary: "
+            f"\nStopped after {total} post(s){scanned_info}. Summary: "
             f"positive={counts['positive']}, "
             f"neutral={counts['neutral']}, "
             f"negative={counts['negative']}"
@@ -80,6 +87,13 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="Language filter(s) for live stream (defaults to JETSTREAM_LANGUAGES or 'en').",
     )
+    parser.add_argument(
+        "-k",
+        "--keyword",
+        nargs="+",
+        default=None,
+        help="Filter incoming posts to those containing any of these words (e.g. --keyword McDonalds).",
+    )
     args = parser.parse_args(argv)
 
     classifier = SentimentClassifier.load_or_train(args.model_path)
@@ -99,6 +113,7 @@ def main(argv: list[str] | None = None) -> None:
                 classifier,
                 limit=post_limit,
                 languages=args.lang,
+                keywords=args.keyword,
             )
         )
     except KeyboardInterrupt:
