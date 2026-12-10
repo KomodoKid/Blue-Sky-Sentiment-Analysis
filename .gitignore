@@ -222,5 +222,5 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Local datasets
-data/
+# Local raw datasets (keep data/processed/ tracked)
+data/raw/

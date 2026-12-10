@@ -45,24 +45,6 @@ cp .env.example .env
 
 ## Running
 
-Test the Bluesky API client:
-
-```bash
-python scripts/test_api.py --actor bsky.app --query "ai" --limit 3
-```
-
-Stream live posts from the Jetstream WebSocket:
-
-```bash
-python scripts/run_stream.py --limit 10 --lang en
-```
-
-Fetch and print the next live English post:
-
-```bash
-python scripts/next_english_post.py
-```
-
 Prepare the `cardiffnlp/tweet_eval` dataset splits (`data/processed/`):
 
 ```bash
@@ -81,8 +63,12 @@ Classify live incoming English Bluesky posts in real time:
 python scripts/stream_sentiment.py --limit 10 --lang en
 ```
 
-Run the unit tests:
+Filter the live stream by keyword:
 
 ```bash
-pytest
+python scripts/stream_sentiment.py --keyword McDonalds --limit 5
 ```
+
+## Dataset Attribution
+
+The processed splits in `data/processed/` are derived from the `sentiment` configuration of [`cardiffnlp/tweet_eval`](https://huggingface.co/datasets/cardiffnlp/tweet_eval) (originally from SemEval-2017 Task 4), licensed under **CC BY 3.0** (subject to original source terms).
